@@ -1,0 +1,1194 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>APEX Tactical Tracker - Squad & Map Monitor</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Rajdhani & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0b0d10;
+            color: #f3f4f6;
+            background-image:
+                linear-gradient(180deg, rgba(218, 41, 42, 0.06) 0%, transparent 28%),
+                radial-gradient(circle at 80% 15%, rgba(226, 232, 240, 0.04), transparent 30%);
+            transition: background-color 0.25s ease;
+        }
+        /* OBS透過オーバーレイモード時のスタイル */
+        body.obs-transparent {
+            background-color: transparent !important;
+            background-image: none !important;
+        }
+        body.obs-transparent .hide-in-obs {
+            display: none !important;
+        }
+        .font-tech {
+            font-family: 'Rajdhani', sans-serif;
+            letter-spacing: 0.05em;
+        }
+        /* APEX風の斜めカット（クリップパス） */
+        .clip-apex {
+            clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+        }
+        .clip-apex-sm {
+            clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+        }
+        .apex-card {
+            background: linear-gradient(145deg, rgba(22, 27, 33, 0.96), rgba(13, 16, 20, 0.96));
+            border: 1px solid rgba(148, 163, 184, 0.16);
+        }
+        /* 進捗バーや数値変化のアニメーション */
+        .smooth-width {
+            transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        @keyframes pulse-glow {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.45; }
+        }
+        .live-dot {
+            animation: pulse-glow 1.5s infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between p-2.5 sm:p-4 select-none">
+
+    <!-- メインコンテナ -->
+    <div class="max-w-5xl w-full mx-auto space-y-3">
+
+        <!-- トップバー：シンプルなAPEX風ヘッダー -->
+        <header class="hide-in-obs flex flex-wrap items-center justify-between gap-2 apex-card clip-apex-sm px-3.5 py-2.5">
+            <div class="flex items-center gap-2.5">
+                <div class="w-1.5 h-6 bg-[#da292a]"></div>
+                <h1 class="font-tech text-xl font-bold tracking-wider text-white uppercase">APEX SQUAD</h1>
+                <span class="px-1.5 py-0.5 text-[10px] font-bold bg-[#da292a]/20 text-red-300 border border-[#da292a]/40 rounded-sm flex items-center gap-1">
+                    <span class="w-1.5 h-1.5 rounded-full bg-[#da292a] live-dot"></span>
+                    LIVE
+                </span>
+            </div>
+
+            <!-- 最小限の操作ボタン群 -->
+            <div class="flex flex-wrap items-center gap-1.5">
+                <button id="oneclick-steam-btn" type="button" class="px-2.5 py-1 text-xs font-bold bg-[#da292a] hover:bg-[#b91c1c] text-white clip-apex-sm flex items-center gap-1.5 transition cursor-pointer" title="Steam連携">
+                    <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+                        <path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0z"/>
+                    </svg>
+                    <span id="steam-badge-text">STEAM</span>
+                </button>
+                <button id="sim-toggle-btn" type="button" class="px-2 py-1 text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 rounded-sm hover:bg-amber-500/30 transition cursor-pointer">
+                    戦闘シミュレーター: ON
+                </button>
+                <button id="new-match-btn" type="button" class="px-2 py-1 text-xs font-bold bg-slate-800/90 text-slate-200 border border-slate-700 rounded-sm hover:bg-slate-700 transition cursor-pointer">
+                    リセット
+                </button>
+                <button id="obs-toggle-btn" type="button" class="px-2 py-1 text-xs font-bold bg-slate-800/90 text-slate-300 border border-slate-700 rounded-sm hover:bg-slate-700 transition cursor-pointer">
+                    透過
+                </button>
+                <button id="open-settings-gear-btn" type="button" class="p-1.5 text-slate-300 hover:text-white bg-slate-800/90 border border-slate-700 rounded-sm transition cursor-pointer" title="設定">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <!-- セクション1：マップローテーション -->
+        <section class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <!-- ランクマッチ マップカード -->
+            <div class="apex-card clip-apex p-3 flex items-center gap-3">
+                <div id="ranked-map-art" class="w-24 sm:w-28 h-16 sm:h-20 shrink-0 rounded-sm overflow-hidden border border-red-500/40 bg-slate-900"></div>
+                <div class="flex-1 min-w-0">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="px-1.5 py-0.5 text-[10px] font-bold bg-[#da292a] text-white rounded-sm uppercase">RANKED</span>
+                        <span id="ranked-timer" class="font-tech text-lg sm:text-xl font-bold text-amber-400">--:--:--</span>
+                    </div>
+                    <h2 id="ranked-current-map" class="font-tech text-xl sm:text-2xl font-bold text-white truncate mt-0.5">読み込み中...</h2>
+                    <div class="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
+                        <span class="text-slate-400 truncate">次: <strong id="ranked-next-map" class="text-slate-200">--</strong></span>
+                        <div class="w-20 bg-slate-800/90 h-1 rounded-sm overflow-hidden shrink-0">
+                            <div id="ranked-progress" class="bg-[#da292a] h-full smooth-width" style="width: 50%;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- カジュアル マップカード -->
+            <div class="apex-card clip-apex p-3 flex items-center gap-3">
+                <div id="casual-map-art" class="w-24 sm:w-28 h-16 sm:h-20 shrink-0 rounded-sm overflow-hidden border border-slate-500/40 bg-slate-900"></div>
+                <div class="flex-1 min-w-0">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="px-1.5 py-0.5 text-[10px] font-bold bg-slate-200 text-slate-950 rounded-sm uppercase">CASUAL</span>
+                        <span id="casual-timer" class="font-tech text-lg sm:text-xl font-bold text-white">--:--:--</span>
+                    </div>
+                    <h2 id="casual-current-map" class="font-tech text-xl sm:text-2xl font-bold text-white truncate mt-0.5">読み込み中...</h2>
+                    <div class="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
+                        <span class="text-slate-400 truncate">次: <strong id="casual-next-map" class="text-slate-200">--</strong></span>
+                        <div class="w-20 bg-slate-800/90 h-1 rounded-sm overflow-hidden shrink-0">
+                            <div id="casual-progress" class="bg-slate-200 h-full smooth-width" style="width: 50%;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- セクション2：分隊リアルタイム合計ダメージ＆割合バー -->
+        <section class="apex-card clip-apex-sm p-3">
+            <div class="flex items-center justify-between gap-2 mb-2">
+                <div class="flex items-baseline gap-3">
+                    <span class="text-[10px] font-bold text-slate-400 uppercase">DAMAGE</span>
+                    <span id="squad-total-dmg" class="font-tech text-3xl font-bold text-white">2,840</span>
+                    <span class="text-xs font-bold text-slate-300">KILLS <strong id="squad-total-kills" class="font-tech text-sm text-[#da292a]">9</strong></span>
+                </div>
+                <div class="flex items-center gap-3 text-[11px] text-slate-300">
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 bg-[#da292a] inline-block"></span>YOU</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 bg-sky-400 inline-block"></span>ALLY 1</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 bg-amber-400 inline-block"></span>ALLY 2</span>
+                </div>
+            </div>
+
+            <!-- ダメージ貢献度バー -->
+            <div class="w-full h-2.5 bg-slate-900 rounded-sm overflow-hidden flex gap-0.5 p-0.5 border border-slate-800">
+                <div id="dmg-bar-0" class="bg-[#da292a] h-full smooth-width" style="width: 40%;"></div>
+                <div id="dmg-bar-1" class="bg-sky-400 h-full smooth-width" style="width: 35%;"></div>
+                <div id="dmg-bar-2" class="bg-amber-400 h-full smooth-width" style="width: 25%;"></div>
+            </div>
+        </section>
+
+        <!-- セクション3：プレイヤー別 リアルタイムダメージ＆直近戦績（ランク・K/D）カード -->
+        <section id="squad-cards-container" class="grid grid-cols-1 lg:grid-cols-3 gap-3">
+            <!-- JSによって3枚のカードが動的に生成されます -->
+        </section>
+
+        <!-- セクション4：シンプルな味方ID検索バー -->
+        <section class="hide-in-obs apex-card clip-apex-sm p-2.5 flex flex-col sm:flex-row items-center justify-between gap-2">
+            <span class="text-xs text-slate-400 font-semibold px-1">戦績検索</span>
+            <div class="flex w-full sm:w-auto items-center gap-1.5">
+                <select id="target-slot-select" class="bg-slate-900 border border-slate-700 text-xs text-slate-200 rounded-sm px-2 py-1.5 focus:outline-none focus:border-[#da292a]">
+                    <option value="0">YOU</option>
+                    <option value="1" selected>ALLY 1</option>
+                    <option value="2">ALLY 2</option>
+                </select>
+                <input id="player-search-input" type="text" placeholder="Steam ID / 名前" class="bg-slate-900 border border-slate-700 text-xs text-white rounded-sm px-2.5 py-1.5 w-full sm:w-44 focus:outline-none focus:border-[#da292a]">
+                <button id="search-player-btn" type="button" class="px-3 py-1.5 bg-[#da292a] hover:bg-[#b91c1c] text-white text-xs font-bold rounded-sm whitespace-nowrap transition cursor-pointer">
+                    検索
+                </button>
+            </div>
+        </section>
+
+    </div>
+
+    <!-- 最小限のフッター -->
+    <footer class="max-w-5xl w-full mx-auto mt-3 pt-2 border-t border-slate-800/60 flex items-center justify-between text-[10px] text-slate-500">
+        <span>APEX SQUAD</span>
+        <span id="status-message" class="text-slate-400">連動中</span>
+    </footer>
+
+    <!-- 設定モーダル（Steam連携・APIキー入力） -->
+    <div id="settings-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="apex-card border-slate-700 clip-apex max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                <h3 class="font-tech text-xl font-bold text-white uppercase">STEAM & API SETTINGS</h3>
+                <button id="close-settings-x-btn" type="button" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+            </div>
+
+            <div class="space-y-3 text-xs text-slate-300">
+                <div class="bg-slate-900/90 p-3 rounded-sm border border-[#da292a]/40 flex items-center justify-between gap-2">
+                    <div>
+                        <div class="font-bold text-white">Steamワンクリック認証</div>
+                        <div class="text-[11px] text-slate-400">Steam64 IDを自動取得</div>
+                    </div>
+                    <button id="steam-openid-launch-btn" type="button" class="px-3 py-1.5 bg-[#da292a] hover:bg-[#b91c1c] text-white font-bold text-xs rounded-sm whitespace-nowrap cursor-pointer transition">
+                        Steam認証
+                    </button>
+                </div>
+
+                <div>
+                    <label for="steam-user-id" class="block font-bold text-slate-200 mb-1">Steam64 ID / プロフィールURL / 名前</label>
+                    <input id="steam-user-id" type="text" placeholder="76561198000000000 または URL" class="w-full bg-slate-950 border border-slate-700 rounded-sm px-3 py-2 text-white focus:outline-none focus:border-[#da292a]">
+                </div>
+
+                <div>
+                    <label for="als-api-key" class="block font-bold text-slate-200 mb-1">Apex Legends Status APIキー（任意）</label>
+                    <input id="als-api-key" type="password" placeholder="実戦績・API同期用キー" class="w-full bg-slate-950 border border-slate-700 rounded-sm px-3 py-2 text-white focus:outline-none focus:border-[#da292a]">
+                </div>
+
+                <div class="flex items-center justify-between text-[11px] text-slate-400 pt-1">
+                    <span>ローカル連携: <code class="text-slate-300">ws://localhost:8765</code></span>
+                    <span id="bridge-status-text" class="text-slate-400">待機中</span>
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-2">
+                <button id="cancel-settings-btn" type="button" class="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-bold rounded-sm text-slate-300 cursor-pointer">閉じる</button>
+                <button id="save-settings-btn" type="button" class="px-4 py-1.5 bg-[#da292a] hover:bg-[#b91c1c] text-xs font-bold rounded-sm text-white cursor-pointer">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- トースト通知ボックス -->
+    <div id="toast-box" class="fixed bottom-5 right-5 z-50 pointer-events-none opacity-0 transition-opacity duration-300">
+        <div class="bg-slate-900 border-l-4 border-[#da292a] text-white text-xs font-bold px-4 py-2.5 rounded-sm shadow-xl">
+            <span id="toast-text">通知メッセージ</span>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. 初期状態＆ダミーデータ定義 ---
+        const RANK_STYLES = {
+            "Master": { label: "MASTER", color: "text-purple-400", border: "border-purple-500/50", bg: "bg-purple-500/10" },
+            "Diamond": { label: "DIAMOND", color: "text-sky-400", border: "border-sky-500/50", bg: "bg-sky-500/10" },
+            "Platinum": { label: "PLATINUM", color: "text-teal-400", border: "border-teal-500/50", bg: "bg-teal-500/10" },
+            "Gold": { label: "GOLD", color: "text-amber-400", border: "border-amber-500/50", bg: "bg-amber-500/10" }
+        };
+
+        // 分隊メンバーのデータ（0: 自分, 1: 味方1, 2: 味方2）
+        let squadMembers = [
+            {
+                slotName: "YOU (STEAM)",
+                accentColor: "#da292a",
+                barClass: "bg-[#da292a]",
+                name: "JP_Valkyrie_Main",
+                legend: "ヴァルキリー",
+                rankTier: "Diamond",
+                rankDiv: "II",
+                rp: 16420,
+                recentKd: 1.84,
+                avgDmg: 742,
+                winRate: "12.4%",
+                currentDmg: 1140,
+                currentKills: 4
+            },
+            {
+                slotName: "ALLY 01",
+                accentColor: "#38bdf8",
+                barClass: "bg-sky-400",
+                name: "Kuro_Wraith_JP",
+                legend: "レイス",
+                rankTier: "Diamond",
+                rankDiv: "III",
+                rp: 15890,
+                recentKd: 1.52,
+                avgDmg: 635,
+                winRate: "10.8%",
+                currentDmg: 980,
+                currentKills: 3
+            },
+            {
+                slotName: "ALLY 02",
+                accentColor: "#fbbf24",
+                barClass: "bg-amber-400",
+                name: "Tomo_Newcastle",
+                legend: "ニューキャッスル",
+                rankTier: "Platinum",
+                rankDiv: "I",
+                rp: 14310,
+                recentKd: 1.28,
+                avgDmg: 520,
+                winRate: "9.1%",
+                currentDmg: 720,
+                currentKills: 2
+            }
+        ];
+
+        // ランダムにアサインされる味方候補リスト
+        const SAMPLE_ALLIES = [
+            { name: "Ryu_Horizon", legend: "ホライゾン", rankTier: "Master", rankDiv: "", rp: 21450, recentKd: 2.35, avgDmg: 890, winRate: "16.2%" },
+            { name: "Mina_Pathfinder", legend: "パスファインダー", rankTier: "Diamond", rankDiv: "I", rp: 17200, recentKd: 1.71, avgDmg: 695, winRate: "11.5%" },
+            { name: "Ken_Bangalore", legend: "バンガロール", rankTier: "Diamond", rankDiv: "IV", rp: 15120, recentKd: 1.44, avgDmg: 610, winRate: "10.2%" },
+            { name: "Sora_Conduit", legend: "コンデュイット", rankTier: "Platinum", rankDiv: "II", rp: 13680, recentKd: 1.32, avgDmg: 545, winRate: "8.9%" },
+            { name: "Hana_Bloodhound", legend: "ブラッドハウンド", rankTier: "Diamond", rankDiv: "II", rp: 16650, recentKd: 1.66, avgDmg: 670, winRate: "12.0%" }
+        ];
+
+        // 現在のマップローテーション基準設定（ストームポイント / E-ディストリクト (夜) / ブロークンムーン）
+        const CURRENT_SEASON_ROTATION = [
+            "ストームポイント",
+            "E-ディストリクト (夜)",
+            "ブロークンムーン"
+        ];
+        const RANKED_DURATION_SEC = 4.5 * 3600; // 4時間30分
+        const CASUAL_DURATION_SEC = 1.5 * 3600; // 1時間30分
+        const ROTATION_ANCHOR_MS = Date.UTC(2026, 10, 25, 18, 0, 0); // 2026-11-25 10:00 PST (18:00 UTC) 基準
+
+        // マップごとの実画像URL＆フォールバックSVG生成
+        const MAP_IMAGES = {
+            "ブロークンムーン": {
+                url: "image_dd0ea7.jpg",
+                tag: "BROKEN MOON"
+            },
+            "ストームポイント": {
+                url: "image_dd0f26.jpg",
+                tag: "STORM POINT"
+            },
+            "E-ディストリクト": {
+                url: "image_dd122f.jpg",
+                tag: "E-DISTRICT"
+            },
+            "E-ディストリクト (夜)": {
+                url: "image_dd122f.jpg",
+                tag: "E-DISTRICT NIGHT"
+            },
+            "ワールズエッジ": {
+                url: "image_dd1306.jpg",
+                tag: "WORLD'S EDGE"
+            },
+            "オリンパス": {
+                url: "image_dd160b.jpg",
+                tag: "OLYMPUS"
+            },
+            "キングスキャニオン": {
+                url: "image_dd6862.jpg",
+                tag: "KINGS CANYON"
+            }
+        };
+
+        // レジェンドごとのカラーテーマ＆ポートレート画像・バッジ設定
+        const LEGEND_PROFILES = {
+            "ヴァルキリー": {
+                code: "VLK",
+                accent: "#fb7185",
+                bg: "from-rose-600/35 via-slate-900 to-slate-950",
+                badgeBg: "bg-rose-500/20 text-rose-300 border-rose-500/40",
+                avatarUrl: "https://api.dicebear.com/9.x/bottts-neutral/svg?seed=Valkyrie&backgroundColor=be123c"
+            },
+            "レイス": {
+                code: "WRA",
+                accent: "#c084fc",
+                bg: "from-purple-600/35 via-slate-900 to-slate-950",
+                badgeBg: "bg-purple-500/20 text-purple-300 border-purple-500/40",
+                avatarUrl: "https://api.dicebear.com/9.x/bottts-neutral/svg?seed=Wraith&backgroundColor=7e22ce"
+            },
+            "ニューキャッスル": {
+                code: "NWC",
+                accent: "#38bdf8",
+                bg: "from-sky-600/35 via-slate-900 to-slate-950",
+                badgeBg: "bg-sky-500/20 text-sky-300 border-sky-500/40",
+                avatarUrl: "https://api.dicebear.com/9.x/bottts-neutral/svg?seed=Newcastle&backgroundColor=0369a1"
+            },
+            "ホライゾン": {
+                code: "HRZ",
+                accent: "#818cf8",
+                bg: "from-indigo-600/35 via-slate-900 to-slate-950",
+                badgeBg: "bg-indigo-500/20 text-indigo-300 border-indigo-500/40",
+                avatarUrl: "https://api.dicebear.com/9.x/bottts-neutral/svg?seed=Horizon&backgroundColor=4338ca"
+            },
+            "パスファインダー": {
+                code: "PTH",
+                accent: "#22d3ee",
+                bg: "from-cyan-600/35 via-slate-900 to-slate-950",
+                badgeBg: "bg-cyan-500/20 text-cyan-300 border-cyan-500/40",
+                avatarUrl: "https://api.dicebear.com/9.x/bottts-neutral/svg?seed=Pathfinder&backgroundColor=0e7490"
+            },
+            "バンガロール": {
+                code: "BNG",
+                accent: "#f97316",
+                bg: "from-orange-600/35 via-slate-900 to-slate-950",
+                badgeBg: "bg-orange-500/20 text-orange-300 border-orange-500/40",
+                avatarUrl: "https://api.dicebear.com/9.x/bottts-neutral/svg?seed=Bangalore&backgroundColor=c2410c"
+            },
+            "コンデュイット": {
+                code: "CND",
+                accent: "#34d399",
+                bg: "from-emerald-600/35 via-slate-900 to-slate-950",
+                badgeBg: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
+                avatarUrl: "https://api.dicebear.com/9.x/bottts-neutral/svg?seed=Conduit&backgroundColor=047857"
+            },
+            "ブラッドハウンド": {
+                code: "BLD",
+                accent: "#ef4444",
+                bg: "from-red-600/35 via-slate-900 to-slate-950",
+                badgeBg: "bg-red-500/20 text-red-300 border-red-500/40",
+                avatarUrl: "https://api.dicebear.com/9.x/bottts-neutral/svg?seed=Bloodhound&backgroundColor=b91c1c"
+            }
+        };
+
+        function getLegendProfile(legendName) {
+            if (LEGEND_PROFILES[legendName]) return LEGEND_PROFILES[legendName];
+            const safeSeed = encodeURIComponent(legendName || "Legend");
+            return {
+                code: (legendName || "LGD").slice(0, 3).toUpperCase(),
+                accent: "#cbd5e1",
+                bg: "from-slate-600/30 via-slate-900 to-slate-950",
+                badgeBg: "bg-slate-700/50 text-slate-200 border-slate-600",
+                avatarUrl: `https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${safeSeed}&backgroundColor=334155`
+            };
+        }
+
+        function getMapFallbackSvg(mapName) {
+            if (mapName.includes("ブロークンムーン")) {
+                return `<svg viewBox="0 0 240 150" class="w-full h-full object-cover" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="bmBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1e1b4b"/><stop offset="100%" stop-color="#4c1d95"/></linearGradient></defs><rect width="240" height="150" fill="url(#bmBg)"/><circle cx="182" cy="44" r="28" fill="#c4b5fd" opacity="0.35"/><circle cx="176" cy="40" r="22" fill="#e9d5ff" opacity="0.5"/><polygon points="0,122 65,72 132,118 195,66 240,98 240,150 0,150" fill="#312e81"/><rect x="34" y="88" width="172" height="6" rx="2" fill="#a78bfa" opacity="0.75"/></svg>`;
+            }
+            if (mapName.includes("ストームポイント")) {
+                return `<svg viewBox="0 0 240 150" class="w-full h-full object-cover" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="spSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0284c7"/><stop offset="100%" stop-color="#0f766e"/></linearGradient></defs><rect width="240" height="150" fill="url(#spSky)"/><polygon points="10,118 72,52 132,118" fill="#115e59"/><polygon points="96,122 162,40 228,122" fill="#134e4a"/><rect y="112" width="240" height="38" fill="#0369a1" opacity="0.9"/><path d="M0,118 Q60,110 120,118 T240,118" fill="none" stroke="#67e8f9" stroke-width="2" opacity="0.7"/></svg>`;
+            }
+            if (mapName.includes("E-ディストリクト")) {
+                return `<svg viewBox="0 0 240 150" class="w-full h-full object-cover" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="edBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#17092b"/><stop offset="100%" stop-color="#581c87"/></linearGradient></defs><rect width="240" height="150" fill="url(#edBg)"/><rect x="20" y="48" width="34" height="102" fill="#3b0764"/><rect x="64" y="28" width="42" height="122" fill="#4c1d95"/><rect x="116" y="42" width="38" height="108" fill="#3b0764"/><rect x="164" y="22" width="48" height="128" fill="#6b21a8"/><line x1="0" y1="118" x2="240" y2="118" stroke="#f472b6" stroke-width="2"/><circle cx="85" cy="54" r="3" fill="#f472b6"/><circle cx="188" cy="46" r="3" fill="#38bdf8"/></svg>`;
+            }
+            if (mapName.includes("ワールズエッジ")) {
+                return `<svg viewBox="0 0 240 150" class="w-full h-full object-cover" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="weBg" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#1e293b"/><stop offset="55%" stop-color="#334155"/><stop offset="100%" stop-color="#7c2d12"/></linearGradient></defs><rect width="240" height="150" fill="url(#weBg)"/><polygon points="0,150 78,52 152,150" fill="#e2e8f0" opacity="0.9"/><polygon points="108,150 176,64 240,150" fill="#ea580c" opacity="0.9"/><path d="M128,150 L156,112 L144,92 L174,66" fill="none" stroke="#fb923c" stroke-width="3"/></svg>`;
+            }
+            if (mapName.includes("オリンパス")) {
+                return `<svg viewBox="0 0 240 150" class="w-full h-full object-cover" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="olBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0369a1"/><stop offset="100%" stop-color="#bae6fd"/></linearGradient></defs><rect width="240" height="150" fill="url(#olBg)"/><ellipse cx="120" cy="96" rx="92" ry="34" fill="#0f172a" opacity="0.35"/><ellipse cx="120" cy="88" rx="84" ry="26" fill="#34d399" opacity="0.65"/><circle cx="120" cy="72" r="24" fill="#ffffff" opacity="0.45"/></svg>`;
+            }
+            return `<svg viewBox="0 0 240 150" class="w-full h-full object-cover" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="kcBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#78350f"/><stop offset="100%" stop-color="#292524"/></linearGradient></defs><rect width="240" height="150" fill="url(#kcBg)"/><polygon points="0,150 86,54 168,150" fill="#b45309" opacity="0.85"/><polygon points="118,150 192,62 240,150" fill="#d97706" opacity="0.75"/><rect x="0" y="122" width="240" height="28" fill="#451a03" opacity="0.8"/></svg>`;
+        }
+
+        function getMapArtworkHtml(mapName) {
+            const info = MAP_IMAGES[mapName] || {
+                url: "",
+                tag: mapName.toUpperCase()
+            };
+            const fallbackSvg = getMapFallbackSvg(mapName);
+            const escapedFallback = fallbackSvg.replace(/"/g, '&quot;');
+            return `
+                <div class="relative w-full h-full">
+                    ${info.url ? `<img
+                        src="${info.url}"
+                        alt="${mapName}"
+                        class="w-full h-full object-cover"
+                        onerror="this.parentElement.insertAdjacentHTML('afterbegin', '${escapedFallback}'); this.remove();"
+                    />` : fallbackSvg}
+                    <div class="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent pointer-events-none"></div>
+                </div>
+            `;
+        }
+
+        // APIから取得したオーバーライドデータ（ある場合）
+        let apiRotationOverride = null;
+
+        // シミュレーション状態
+        let isSimulating = true;
+        let simInterval = null;
+
+        // --- 2. ユーティリティ関数 ---
+        function showToast(msg) {
+            const box = document.getElementById('toast-box');
+            const text = document.getElementById('toast-text');
+            if (!box || !text) return;
+            text.textContent = msg;
+            box.classList.remove('opacity-0');
+            setTimeout(() => {
+                box.classList.add('opacity-0');
+            }, 2800);
+        }
+
+        function formatSeconds(totalSec) {
+            const h = Math.floor(totalSec / 3600);
+            const m = Math.floor((totalSec % 3600) / 60);
+            const s = totalSec % 60;
+            return [h, m, s].map(v => String(v).padStart(2, '0')).join(':');
+        }
+
+        // ダメージ量に応じた進化アーマーの目安を返す
+        function getEvoShieldInfo(dmg) {
+            if (dmg >= 1500) return { label: "EVO: RED (MAX)", color: "text-red-400 border-red-500/50 bg-red-500/10" };
+            if (dmg >= 750) return { label: "EVO: PURPLE", color: "text-purple-400 border-purple-500/50 bg-purple-500/10" };
+            if (dmg >= 300) return { label: "EVO: BLUE", color: "text-sky-400 border-sky-500/50 bg-sky-500/10" };
+            return { label: "EVO: WHITE", color: "text-slate-300 border-slate-600 bg-slate-800/60" };
+        }
+
+        // --- 3. UI描画・更新関数 ---
+        function renderSquadCards() {
+            const container = document.getElementById('squad-cards-container');
+            if (!container) return;
+            container.innerHTML = '';
+
+            let totalDmg = 0;
+            let totalKills = 0;
+            squadMembers.forEach(m => {
+                totalDmg += m.currentDmg;
+                totalKills += m.currentKills;
+            });
+
+            // 合計値の更新
+            const totalDmgEl = document.getElementById('squad-total-dmg');
+            const totalKillsEl = document.getElementById('squad-total-kills');
+            if (totalDmgEl) totalDmgEl.textContent = totalDmg.toLocaleString();
+            if (totalKillsEl) totalKillsEl.textContent = totalKills;
+
+            // 割合バーの更新
+            squadMembers.forEach((member, idx) => {
+                const pct = totalDmg > 0 ? Math.max(4, Math.round((member.currentDmg / totalDmg) * 100)) : 33;
+                const barEl = document.getElementById(`dmg-bar-${idx}`);
+                if (barEl) barEl.style.width = `${pct}%`;
+            });
+
+            // 各プレイヤーカードの生成
+            squadMembers.forEach((m, index) => {
+                const rankStyle = RANK_STYLES[m.rankTier] || RANK_STYLES["Platinum"];
+                const legendProf = getLegendProfile(m.legend);
+                const evo = getEvoShieldInfo(m.currentDmg);
+                const sharePct = totalDmg > 0 ? Math.round((m.currentDmg / totalDmg) * 100) : 0;
+
+                // K/D値に応じたハイライト色
+                const kdColor = m.recentKd >= 2.0 ? "text-amber-400" : (m.recentKd >= 1.5 ? "text-emerald-400" : "text-white");
+
+                const card = document.createElement('div');
+                card.className = "apex-card clip-apex p-3.5 flex flex-col justify-between relative overflow-hidden transition hover:border-slate-500/50";
+                card.innerHTML = `
+                    <!-- 上部カラーライン -->
+                    <div class="absolute top-0 left-0 right-0 h-1 ${m.barClass}"></div>
+
+                    <!-- プレイヤーヘッダー情報（キャラクター画像＆ランク） -->
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="relative w-11 h-11 shrink-0 rounded-sm overflow-hidden border border-slate-600/80 bg-gradient-to-br ${legendProf.bg}">
+                                <img
+                                    src="${legendProf.avatarUrl}"
+                                    alt="${m.legend}"
+                                    class="w-full h-full object-cover"
+                                    onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+                                />
+                                <div class="hidden w-full h-full items-center justify-center font-tech text-sm font-bold text-white">
+                                    ${legendProf.code}
+                                </div>
+                            </div>
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-[10px] font-bold text-slate-400">${m.slotName}</span>
+                                    <span class="text-[10px] font-bold px-1.5 py-0.2 rounded-sm border ${legendProf.badgeBg}">${m.legend}</span>
+                                </div>
+                                <div class="mt-0.5 flex items-center gap-1.5 bg-slate-950/90 border border-slate-700/80 rounded-sm px-2 py-0.5 max-w-full">
+                                    <span class="text-[9px] font-tech font-bold text-slate-400 uppercase shrink-0">ID</span>
+                                    <h3 class="text-sm sm:text-[15px] font-bold tracking-wide text-white truncate select-all" title="${m.name}">${m.name}</h3>
+                                    <button type="button" data-action="copy-id" data-name="${m.name.replace(/"/g, '&quot;')}" class="hide-in-obs ml-auto shrink-0 px-1.5 py-0.5 text-[10px] font-bold text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-sm transition cursor-pointer" title="IDをコピー">
+                                        COPY
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- ランクバッジ表示 -->
+                        <div class="text-right shrink-0">
+                            <span class="inline-block px-2 py-0.5 text-[10px] font-bold border rounded-sm ${rankStyle.color} ${rankStyle.border} ${rankStyle.bg}">
+                                ${rankStyle.label} ${m.rankDiv}
+                            </span>
+                            <span class="block font-tech text-[11px] text-slate-400 mt-0.5">${m.rp.toLocaleString()} RP</span>
+                        </div>
+                    </div>
+
+                    <!-- 試合中リアルタイムダメージ表示ブロック -->
+                    <div class="my-2.5 bg-slate-950/80 border border-slate-800/80 rounded-sm px-3 py-2 flex items-center justify-between">
+                        <div>
+                            <span class="text-[10px] text-slate-400 block">DMG (${sharePct}%)</span>
+                            <span class="font-tech text-2xl font-bold text-white">${m.currentDmg.toLocaleString()}</span>
+                        </div>
+                        <div class="text-right">
+                            <span class="block font-tech text-base font-bold text-white">${m.currentKills} <span class="text-[10px] font-normal text-slate-400">KILL</span></span>
+                            <span class="inline-block text-[9px] font-bold px-1.5 py-0.5 border rounded-sm ${evo.color}">${evo.label}</span>
+                        </div>
+                    </div>
+
+                    <!-- 直近戦績（K/D・平均ダメージ・勝率） -->
+                    <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-800/70 text-center">
+                        <div class="bg-slate-900/50 rounded-sm py-1">
+                            <span class="text-[9px] text-slate-400 block">K/D</span>
+                            <span class="font-tech text-base font-bold ${kdColor}">${m.recentKd.toFixed(2)}</span>
+                        </div>
+                        <div class="bg-slate-900/50 rounded-sm py-1">
+                            <span class="text-[9px] text-slate-400 block">AVG DMG</span>
+                            <span class="font-tech text-base font-bold text-white">${m.avgDmg}</span>
+                        </div>
+                        <div class="bg-slate-900/50 rounded-sm py-1">
+                            <span class="text-[9px] text-slate-400 block">WIN</span>
+                            <span class="font-tech text-base font-bold text-slate-200">${m.winRate}</span>
+                        </div>
+                    </div>
+
+                    <!-- 手動ダメージテスト用ミニボタン（OBS透過時は非表示） -->
+                    <div class="hide-in-obs mt-2 pt-1.5 border-t border-slate-800/50 flex justify-end gap-1">
+                        <button type="button" data-action="add-dmg" data-idx="${index}" data-dmg="120" data-kills="0" class="px-2 py-0.5 text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-sm transition cursor-pointer">+120</button>
+                        <button type="button" data-action="add-dmg" data-idx="${index}" data-dmg="200" data-kills="1" class="px-2 py-0.5 text-[10px] font-bold bg-[#da292a]/20 hover:bg-[#da292a]/35 text-red-200 border border-[#da292a]/40 rounded-sm transition cursor-pointer">+1 KILL</button>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        // --- 4. インタラクション＆シミュレーション処理 ---
+        function addPlayerDamage(idx, dmg, kills) {
+            if (!squadMembers[idx]) return;
+            squadMembers[idx].currentDmg += dmg;
+            squadMembers[idx].currentKills += kills;
+            renderSquadCards();
+        }
+
+        function toggleSimulation() {
+            isSimulating = !isSimulating;
+            const btn = document.getElementById('sim-toggle-btn');
+            if (!btn) return;
+            if (isSimulating) {
+                btn.textContent = "戦闘シミュレーター: ON";
+                btn.className = "px-2 py-1 text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 rounded-sm hover:bg-amber-500/30 transition cursor-pointer";
+                startSimulation();
+                showToast("戦闘ダメージ自動シミュレーションを開始しました");
+            } else {
+                btn.textContent = "戦闘シミュレーター: OFF";
+                btn.className = "px-2 py-1 text-xs font-bold bg-slate-800/90 text-slate-400 border border-slate-700 rounded-sm hover:bg-slate-700 transition cursor-pointer";
+                clearInterval(simInterval);
+                showToast("自動シミュレーションを一時停止しました");
+            }
+        }
+
+        function startSimulation() {
+            clearInterval(simInterval);
+            simInterval = setInterval(() => {
+                if (!isSimulating) return;
+                const randomMember = Math.floor(Math.random() * 3);
+                const hitDmg = [45, 72, 110, 148, 195][Math.floor(Math.random() * 5)];
+                const gotKill = Math.random() < 0.25 ? 1 : 0;
+                addPlayerDamage(randomMember, hitDmg, gotKill);
+            }, 3500);
+        }
+
+        function simulateNewMatch() {
+            const shuffled = [...SAMPLE_ALLIES].sort(() => 0.5 - Math.random());
+            squadMembers[0].currentDmg = 0;
+            squadMembers[0].currentKills = 0;
+
+            [1, 2].forEach((slotIdx, i) => {
+                const ally = shuffled[i];
+                squadMembers[slotIdx] = {
+                    ...squadMembers[slotIdx],
+                    name: ally.name,
+                    legend: ally.legend,
+                    rankTier: ally.rankTier,
+                    rankDiv: ally.rankDiv,
+                    rp: ally.rp,
+                    recentKd: ally.recentKd,
+                    avgDmg: ally.avgDmg,
+                    winRate: ally.winRate,
+                    currentDmg: 0,
+                    currentKills: 0
+                };
+            });
+            renderSquadCards();
+            showToast("新規マッチ開始：味方の戦績データを取得・リセットしました");
+        }
+
+        function toggleObsMode() {
+            document.body.classList.toggle('obs-transparent');
+            const isObs = document.body.classList.contains('obs-transparent');
+            if (isObs) {
+                showToast("OBS透過オーバーレイモードON（背景を透過しました）");
+            } else {
+                showToast("通常表示に戻しました");
+            }
+        }
+
+        // --- Steam連携＆Apex Legends Status API プレイヤー検索 ---
+        function extractSteamIdFromInput(rawInput) {
+            if (!rawInput) return "";
+            const trimmed = rawInput.trim();
+            const profileMatch = trimmed.match(/steamcommunity\.com\/profiles\/(\d{17})/);
+            if (profileMatch) return profileMatch[1];
+            const idMatch = trimmed.match(/steamcommunity\.com\/id\/([^\/\?]+)/);
+            if (idMatch) return idMatch[1];
+            return trimmed;
+        }
+
+        function updateSteamBadge(steamId) {
+            const badgeText = document.getElementById('steam-badge-text');
+            const btn = document.getElementById('oneclick-steam-btn');
+            if (!badgeText || !btn) return;
+            if (steamId && steamId.trim() !== "") {
+                const display = steamId.length > 10 ? steamId.slice(0, 8) + ".." : steamId;
+                badgeText.textContent = display;
+                btn.className = "px-2.5 py-1 text-xs font-bold bg-emerald-950/90 hover:bg-emerald-900 text-emerald-300 border border-emerald-500/60 clip-apex-sm flex items-center gap-1.5 transition cursor-pointer";
+            } else {
+                badgeText.textContent = "STEAM";
+                btn.className = "px-2.5 py-1 text-xs font-bold bg-[#da292a] hover:bg-[#b91c1c] text-white clip-apex-sm flex items-center gap-1.5 transition cursor-pointer";
+            }
+        }
+
+        function triggerOneClickSteamAuth() {
+            const currentUrl = window.location.href.split('?')[0].split('#')[0];
+            if (currentUrl.startsWith('http://') || currentUrl.startsWith('https://')) {
+                const realm = window.location.origin;
+                const params = new URLSearchParams({
+                    'openid.ns': 'http://specs.openid.net/auth/2.0',
+                    'openid.mode': 'checkid_setup',
+                    'openid.return_to': currentUrl,
+                    'openid.realm': realm,
+                    'openid.identity': 'http://specs.openid.net/auth/2.0/identifier_select',
+                    'openid.claimed_id': 'http://specs.openid.net/auth/2.0/identifier_select'
+                });
+                showToast("Steam公式認証画面へ移動します...");
+                window.location.href = `https://steamcommunity.com/openid/login?${params.toString()}`;
+            } else {
+                openSettingsModal();
+                const inputEl = document.getElementById('steam-user-id');
+                if (inputEl) inputEl.focus();
+                showToast("Steam IDまたはプロフィールURLを入力して保存してください");
+            }
+        }
+
+        function checkSteamOpenIdCallback() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const claimedId = urlParams.get('openid.claimed_id');
+            if (claimedId) {
+                const match = claimedId.match(/\/openid\/id\/(\d{17})/);
+                if (match && match[1]) {
+                    const steam64Id = match[1];
+                    localStorage.setItem('apex_steam_user_id', steam64Id);
+                    window.history.replaceState({}, document.title, window.location.pathname);
+                    showToast(`Steamワンクリック認証完了！ID: ${steam64Id}`);
+                    return steam64Id;
+                }
+            }
+            return null;
+        }
+
+        async function fetchPlayerStatsFromALS(slotIdx, query, platform = "PC") {
+            const apiKey = localStorage.getItem('apex_als_api_key');
+            const isSteam64 = /^\d{17}$/.test(query.trim());
+
+            if (!apiKey) {
+                squadMembers[slotIdx].name = query;
+                squadMembers[slotIdx].rankTier = ["Diamond", "Master", "Platinum"][Math.floor(Math.random() * 3)];
+                squadMembers[slotIdx].rankDiv = squadMembers[slotIdx].rankTier === "Master" ? "" : ["I", "II", "III"][Math.floor(Math.random() * 3)];
+                squadMembers[slotIdx].rp = 14000 + Math.floor(Math.random() * 11000);
+                squadMembers[slotIdx].recentKd = Number((1.2 + Math.random() * 1.4).toFixed(2));
+                squadMembers[slotIdx].avgDmg = 550 + Math.floor(Math.random() * 400);
+                squadMembers[slotIdx].winRate = (8 + Math.random() * 10).toFixed(1) + "%";
+                renderSquadCards();
+                showToast(`Steam/プレイヤー「${query}」をセットしました（デモデータ）`);
+                return;
+            }
+
+            try {
+                showToast(`ALS APIから「${query}」のSteam戦績を取得中...`);
+                const param = isSteam64 ? `uid=${encodeURIComponent(query)}` : `player=${encodeURIComponent(query)}`;
+                const url = `https://api.mozambiquehe.re/bridge?auth=${encodeURIComponent(apiKey)}&${param}&platform=${platform}`;
+                const res = await fetch(url);
+                if (!res.ok) throw new Error(`API HTTP ${res.status}`);
+                const data = await res.json();
+
+                if (data.Error) {
+                    throw new Error(data.Error);
+                }
+
+                const global = data.global || {};
+                const rank = global.rank || {};
+                const legends = data.legends || {};
+                const selectedLegend = legends.selected ? legends.selected.LegendName : squadMembers[slotIdx].legend;
+
+                const rawTier = rank.rankName || "Platinum";
+                const normalizedTier = Object.keys(RANK_STYLES).find(k => rawTier.toLowerCase().includes(k.toLowerCase())) || "Platinum";
+                const divMap = { 1: "I", 2: "II", 3: "III", 4: "IV" };
+                const rankDiv = normalizedTier === "Master" ? "" : (divMap[rank.rankDiv] || "");
+
+                squadMembers[slotIdx].name = global.name || query;
+                squadMembers[slotIdx].legend = translateLegendName(selectedLegend);
+                squadMembers[slotIdx].rankTier = normalizedTier;
+                squadMembers[slotIdx].rankDiv = rankDiv;
+                squadMembers[slotIdx].rp = rank.rankScore || 0;
+
+                if (data.total && data.total.kd && data.total.kd.value) {
+                    squadMembers[slotIdx].recentKd = Number(data.total.kd.value) || squadMembers[slotIdx].recentKd;
+                }
+
+                renderSquadCards();
+                showToast(`Steam戦績を同期しました: ${squadMembers[slotIdx].name}`);
+            } catch (err) {
+                console.warn('ALS Player API取得エラー:', err);
+                showToast(`戦績取得エラー（ID確認またはAPI制限）: ${err.message}`);
+            }
+        }
+
+        function translateLegendName(name) {
+            const map = {
+                "Wraith": "レイス", "Valkyrie": "ヴァルキリー", "Horizon": "ホライゾン",
+                "Pathfinder": "パスファインダー", "Bangalore": "バンガロール", "Bloodhound": "ブラッドハウンド",
+                "Newcastle": "ニューキャッスル", "Conduit": "コンデュイット", "Octane": "オクタン",
+                "Lifeline": "ライフライン", "Gibraltar": "ジブラルタル", "Wattson": "ワットソン",
+                "Crypto": "クリプト", "Revenant": "レヴナント", "Loba": "ローバ",
+                "Rampart": "ランパート", "Fuse": "ヒューズ", "Seer": "シア",
+                "Ash": "アッシュ", "Mad Maggie": "マッドマギー", "Vantage": "ヴァンテージ",
+                "Catalyst": "カタリスト", "Ballistic": "バリスティック", "Alter": "オルター"
+            };
+            return map[name] || name;
+        }
+
+        async function searchAndLoadPlayer() {
+            const slotSelect = document.getElementById('target-slot-select');
+            const inputEl = document.getElementById('player-search-input');
+            if (!slotSelect || !inputEl) return;
+
+            const slotIdx = parseInt(slotSelect.value, 10);
+            const query = inputEl.value.trim();
+            if (!query) {
+                showToast("Steam64 ID またはプレイヤー名を入力してください");
+                return;
+            }
+            await fetchPlayerStatsFromALS(slotIdx, query, "PC");
+            inputEl.value = "";
+        }
+
+        // --- Steam版PCローカル自動連携ブリッジ（WebSocket受信） ---
+        function connectLocalSteamBridge() {
+            const bridgeStatus = document.getElementById('bridge-status-text');
+            try {
+                const ws = new WebSocket('ws://localhost:8765');
+                ws.onopen = () => {
+                    if (bridgeStatus) {
+                        bridgeStatus.textContent = "接続完了 (Steamローカル同期中)";
+                        bridgeStatus.className = "text-[11px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
+                    }
+                    showToast("Steamローカル連携ブリッジに接続しました");
+                };
+                ws.onmessage = (event) => {
+                    try {
+                        const payload = JSON.parse(event.data);
+                        if (payload.type === 'match_stats' && Array.isArray(payload.squad)) {
+                            payload.squad.forEach((p, idx) => {
+                                if (squadMembers[idx]) {
+                                    if (typeof p.dmg === 'number') squadMembers[idx].currentDmg = p.dmg;
+                                    if (typeof p.kills === 'number') squadMembers[idx].currentKills = p.kills;
+                                    if (p.name && p.name !== squadMembers[idx].name) {
+                                        fetchPlayerStatsFromALS(idx, p.name, "PC");
+                                    }
+                                }
+                            });
+                            renderSquadCards();
+                        }
+                    } catch (e) {
+                        console.warn('Bridge JSON parse error:', e);
+                    }
+                };
+                ws.onerror = () => {
+                    if (bridgeStatus) {
+                        bridgeStatus.textContent = "未起動 (ws://localhost:8765)";
+                    }
+                };
+            } catch (e) {
+                // ローカルサーバー未起動時は静かにスキップ
+            }
+        }
+
+        // --- 5. マップタイマー進行＆リアルAPI取得処理 ---
+        function translateMapName(enName) {
+            const dict = {
+                "Storm Point": "ストームポイント",
+                "World's Edge": "ワールズエッジ",
+                "Broken Moon": "ブロークンムーン",
+                "E-District": "E-ディストリクト (夜)",
+                "E-District Night": "E-ディストリクト (夜)",
+                "Olympus": "オリンパス",
+                "Kings Canyon": "キングスキャニオン"
+            };
+            return dict[enName] || enName;
+        }
+
+        function calculateRealtimeRotationFromClock() {
+            const nowMs = Date.now();
+            const elapsedSec = Math.max(0, Math.floor((nowMs - ROTATION_ANCHOR_MS) / 1000));
+
+            const rankedTotalCycle = RANKED_DURATION_SEC * CURRENT_SEASON_ROTATION.length;
+            const rankedCyclePos = elapsedSec % rankedTotalCycle;
+            const rankedIndex = Math.floor(rankedCyclePos / RANKED_DURATION_SEC);
+            const rankedSecIntoSlot = rankedCyclePos % RANKED_DURATION_SEC;
+            const rankedRemaining = RANKED_DURATION_SEC - rankedSecIntoSlot;
+            const rankedProgressPct = Math.min(100, Math.max(2, Math.round((rankedSecIntoSlot / RANKED_DURATION_SEC) * 100)));
+
+            const casualTotalCycle = CASUAL_DURATION_SEC * CURRENT_SEASON_ROTATION.length;
+            const casualCyclePos = elapsedSec % casualTotalCycle;
+            const casualIndex = Math.floor(casualCyclePos / CASUAL_DURATION_SEC);
+            const casualSecIntoSlot = casualCyclePos % CASUAL_DURATION_SEC;
+            const casualRemaining = CASUAL_DURATION_SEC - casualSecIntoSlot;
+            const casualProgressPct = Math.min(100, Math.max(2, Math.round((casualSecIntoSlot / CASUAL_DURATION_SEC) * 100)));
+
+            return {
+                ranked: {
+                    current: CURRENT_SEASON_ROTATION[rankedIndex],
+                    next: CURRENT_SEASON_ROTATION[(rankedIndex + 1) % CURRENT_SEASON_ROTATION.length],
+                    remainingSec: rankedRemaining,
+                    progressPct: rankedProgressPct
+                },
+                casual: {
+                    current: CURRENT_SEASON_ROTATION[casualIndex],
+                    next: CURRENT_SEASON_ROTATION[(casualIndex + 1) % CURRENT_SEASON_ROTATION.length],
+                    remainingSec: casualRemaining,
+                    progressPct: casualProgressPct
+                }
+            };
+        }
+
+        async function fetchRealMapRotation() {
+            const apiKey = localStorage.getItem('apex_als_api_key');
+            if (!apiKey) return;
+
+            try {
+                const res = await fetch(`https://api.mozambiquehe.re/maprotation?auth=${encodeURIComponent(apiKey)}&version=2`);
+                if (!res.ok) throw new Error('API通信エラー');
+                const data = await res.json();
+
+                const nowSec = Math.floor(Date.now() / 1000);
+                apiRotationOverride = {
+                    ranked: data.ranked && data.ranked.current ? {
+                        current: translateMapName(data.ranked.current.map),
+                        next: translateMapName(data.ranked.next.map),
+                        endTimestamp: data.ranked.current.end || (nowSec + (data.ranked.current.remainingSecs || RANKED_DURATION_SEC)),
+                        durationSec: data.ranked.current.DurationInSecs || RANKED_DURATION_SEC
+                    } : null,
+                    casual: data.battle_royale && data.battle_royale.current ? {
+                        current: translateMapName(data.battle_royale.current.map),
+                        next: translateMapName(data.battle_royale.next.map),
+                        endTimestamp: data.battle_royale.current.end || (nowSec + (data.battle_royale.current.remainingSecs || CASUAL_DURATION_SEC)),
+                        durationSec: data.battle_royale.current.DurationInSecs || CASUAL_DURATION_SEC
+                    } : null
+                };
+
+                showToast("ALS APIから最新マップローテーションをリアルタイム同期しました");
+            } catch (err) {
+                console.warn("マップAPI取得スキップ（公式タイムテーブル連動を継続）:", err);
+                apiRotationOverride = null;
+            }
+        }
+
+        function updateMapTimers() {
+            const nowSec = Math.floor(Date.now() / 1000);
+            const schedule = calculateRealtimeRotationFromClock();
+
+            let rCurName = schedule.ranked.current;
+            let rNextName = schedule.ranked.next;
+            let rRem = schedule.ranked.remainingSec;
+            let rProg = schedule.ranked.progressPct;
+
+            if (apiRotationOverride && apiRotationOverride.ranked && apiRotationOverride.ranked.endTimestamp > nowSec) {
+                rCurName = apiRotationOverride.ranked.current;
+                rNextName = apiRotationOverride.ranked.next;
+                rRem = apiRotationOverride.ranked.endTimestamp - nowSec;
+                const elapsed = Math.max(0, apiRotationOverride.ranked.durationSec - rRem);
+                rProg = Math.min(100, Math.max(2, Math.round((elapsed / apiRotationOverride.ranked.durationSec) * 100)));
+            }
+
+            let cCurName = schedule.casual.current;
+            let cNextName = schedule.casual.next;
+            let cRem = schedule.casual.remainingSec;
+            let cProg = schedule.casual.progressPct;
+
+            if (apiRotationOverride && apiRotationOverride.casual && apiRotationOverride.casual.endTimestamp > nowSec) {
+                cCurName = apiRotationOverride.casual.current;
+                cNextName = apiRotationOverride.casual.next;
+                cRem = apiRotationOverride.casual.endTimestamp - nowSec;
+                const elapsed = Math.max(0, apiRotationOverride.casual.durationSec - cRem);
+                cProg = Math.min(100, Math.max(2, Math.round((elapsed / apiRotationOverride.casual.durationSec) * 100)));
+            }
+
+            const rCurEl = document.getElementById('ranked-current-map');
+            const rNextEl = document.getElementById('ranked-next-map');
+            const rTimerEl = document.getElementById('ranked-timer');
+            const rProgEl = document.getElementById('ranked-progress');
+            const rArtEl = document.getElementById('ranked-map-art');
+
+            if (rCurEl) rCurEl.textContent = rCurName;
+            if (rNextEl) rNextEl.textContent = rNextName;
+            if (rTimerEl) rTimerEl.textContent = formatSeconds(rRem);
+            if (rProgEl) rProgEl.style.width = `${rProg}%`;
+            if (rArtEl && rArtEl.dataset.map !== rCurName) {
+                rArtEl.innerHTML = getMapArtworkHtml(rCurName);
+                rArtEl.dataset.map = rCurName;
+            }
+
+            const cCurEl = document.getElementById('casual-current-map');
+            const cNextEl = document.getElementById('casual-next-map');
+            const cTimerEl = document.getElementById('casual-timer');
+            const cProgEl = document.getElementById('casual-progress');
+            const cArtEl = document.getElementById('casual-map-art');
+
+            if (cCurEl) cCurEl.textContent = cCurName;
+            if (cNextEl) cNextEl.textContent = cNextName;
+            if (cTimerEl) cTimerEl.textContent = formatSeconds(cRem);
+            if (cProgEl) cProgEl.style.width = `${cProg}%`;
+            if (cArtEl && cArtEl.dataset.map !== cCurName) {
+                cArtEl.innerHTML = getMapArtworkHtml(cCurName);
+                cArtEl.dataset.map = cCurName;
+            }
+        }
+
+        // --- 6. 設定モーダル制御 ---
+        function openSettingsModal() {
+            const modal = document.getElementById('settings-modal');
+            if (!modal) return;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeSettingsModal() {
+            const modal = document.getElementById('settings-modal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        async function saveSettings() {
+            const steamIdInput = document.getElementById('steam-user-id');
+            const apiKeyInput = document.getElementById('als-api-key');
+            const rawSteam = steamIdInput ? steamIdInput.value : '';
+            const steamId = extractSteamIdFromInput(rawSteam);
+            const key = apiKeyInput ? apiKeyInput.value.trim() : '';
+
+            if (steamIdInput) steamIdInput.value = steamId;
+
+            if (steamId) {
+                localStorage.setItem('apex_steam_user_id', steamId);
+            } else {
+                localStorage.removeItem('apex_steam_user_id');
+            }
+            updateSteamBadge(steamId);
+
+            if (key) {
+                localStorage.setItem('apex_als_api_key', key);
+                const statusEl = document.getElementById('status-message');
+                if (statusEl) statusEl.textContent = 'API連携中';
+                showToast('SteamアカウントとAPIキーを保存しました');
+                await fetchRealMapRotation();
+            } else {
+                localStorage.removeItem('apex_als_api_key');
+                apiRotationOverride = null;
+                const statusEl = document.getElementById('status-message');
+                if (statusEl) statusEl.textContent = '連動中';
+                showToast('Steam設定を保存しました');
+            }
+
+            if (steamId) {
+                await fetchPlayerStatsFromALS(0, steamId, "PC");
+            }
+
+            closeSettingsModal();
+        }
+
+        // --- 7. 全UIイベントリスナーの確実な登録 ---
+        function bindAllEvents() {
+            const oneClickSteamBtn = document.getElementById('oneclick-steam-btn');
+            if (oneClickSteamBtn) {
+                oneClickSteamBtn.addEventListener('click', () => {
+                    const existingSteamId = localStorage.getItem('apex_steam_user_id');
+                    if (!existingSteamId) {
+                        triggerOneClickSteamAuth();
+                    } else {
+                        openSettingsModal();
+                    }
+                });
+            }
+
+            const steamOpenIdLaunchBtn = document.getElementById('steam-openid-launch-btn');
+            if (steamOpenIdLaunchBtn) {
+                steamOpenIdLaunchBtn.addEventListener('click', triggerOneClickSteamAuth);
+            }
+
+            const simBtn = document.getElementById('sim-toggle-btn');
+            if (simBtn) simBtn.addEventListener('click', toggleSimulation);
+
+            const newMatchBtn = document.getElementById('new-match-btn');
+            if (newMatchBtn) newMatchBtn.addEventListener('click', simulateNewMatch);
+
+            const obsBtn = document.getElementById('obs-toggle-btn');
+            if (obsBtn) obsBtn.addEventListener('click', toggleObsMode);
+
+            const gearBtn = document.getElementById('open-settings-gear-btn');
+            if (gearBtn) gearBtn.addEventListener('click', openSettingsModal);
+
+            const closeXBtn = document.getElementById('close-settings-x-btn');
+            if (closeXBtn) closeXBtn.addEventListener('click', closeSettingsModal);
+
+            const cancelBtn = document.getElementById('cancel-settings-btn');
+            if (cancelBtn) cancelBtn.addEventListener('click', closeSettingsModal);
+
+            const saveBtn = document.getElementById('save-settings-btn');
+            if (saveBtn) saveBtn.addEventListener('click', saveSettings);
+
+            const modalBackdrop = document.getElementById('settings-modal');
+            if (modalBackdrop) {
+                modalBackdrop.addEventListener('click', (e) => {
+                    if (e.target === modalBackdrop) {
+                        closeSettingsModal();
+                    }
+                });
+            }
+
+            const searchBtn = document.getElementById('search-player-btn');
+            if (searchBtn) {
+                searchBtn.addEventListener('click', searchAndLoadPlayer);
+            }
+
+            const searchInput = document.getElementById('player-search-input');
+            if (searchInput) {
+                searchInput.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        searchAndLoadPlayer();
+                    }
+                });
+            }
+
+            const cardsContainer = document.getElementById('squad-cards-container');
+            if (cardsContainer) {
+                cardsContainer.addEventListener('click', (e) => {
+                    const copyBtn = e.target.closest('button[data-action="copy-id"]');
+                    if (copyBtn) {
+                        const playerName = copyBtn.getAttribute('data-name') || '';
+                        const tempInput = document.createElement('input');
+                        tempInput.value = playerName;
+                        document.body.appendChild(tempInput);
+                        tempInput.select();
+                        try {
+                            document.execCommand('copy');
+                            showToast(`IDをコピーしました: ${playerName}`);
+                        } catch (err) {
+                            showToast('コピーに失敗しました');
+                        }
+                        document.body.removeChild(tempInput);
+                        return;
+                    }
+
+                    const btn = e.target.closest('button[data-action="add-dmg"]');
+                    if (!btn) return;
+                    const idx = parseInt(btn.getAttribute('data-idx'), 10);
+                    const dmg = parseInt(btn.getAttribute('data-dmg'), 10);
+                    const kills = parseInt(btn.getAttribute('data-kills'), 10);
+                    addPlayerDamage(idx, dmg, kills);
+                });
+            }
+        }
+
+        // --- 8. 初期化実行 ---
+        document.addEventListener('DOMContentLoaded', async function() {
+            bindAllEvents();
+
+            const callbackSteamId = checkSteamOpenIdCallback();
+            const savedSteamId = callbackSteamId || localStorage.getItem('apex_steam_user_id');
+            const savedKey = localStorage.getItem('apex_als_api_key');
+
+            if (savedSteamId) {
+                const steamInput = document.getElementById('steam-user-id');
+                if (steamInput) steamInput.value = savedSteamId;
+                updateSteamBadge(savedSteamId);
+            }
+
+            if (savedKey) {
+                const keyInput = document.getElementById('als-api-key');
+                if (keyInput) keyInput.value = savedKey;
+                await fetchRealMapRotation();
+            }
+
+            if (savedSteamId) {
+                await fetchPlayerStatsFromALS(0, savedSteamId, "PC");
+            }
+
+            updateMapTimers();
+            setInterval(updateMapTimers, 1000);
+            setInterval(fetchRealMapRotation, 5 * 60 * 1000);
+
+            renderSquadCards();
+            startSimulation();
+            connectLocalSteamBridge();
+        });
+    </script>
+</body>
+</html>
